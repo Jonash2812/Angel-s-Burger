@@ -1,6 +1,10 @@
 {
   "name": "Angel's World",
-  "description": "The ultimate transcendence. A personalized ethereal companion experience featuring memory manifestation, soul resonance, and protection rituals.",
+  "short_name": "AngelsWorld",
+  "description": "A transcendental memory-link experience powered by Gemini AI.",
+  "theme_color": "#fff5f7",
+  "background_color": "#fff5f7",
+  "display": "standalone",
   "requestFramePermissions": [
     "camera",
     "geolocation"
