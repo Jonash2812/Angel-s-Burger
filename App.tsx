@@ -1,364 +1,144 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { AppView, GameState, Plushie, Rarity } from './types';
-import { MASTER_PLUSHIES, RANKS, INTRO_TEXTS, SHOP_MOVES } from './constants';
-import { getSoulResonance, getMemoryMapInsights } from './services/geminiService';
+import { AppView, GameState, Plushie, Rarity, Memory } from './types';
+import { MASTER_PLUSHIES, RANKS, INTRO_TEXTS, SHOP_MOVES, ICONS } from './constants';
+import { getSoulResonance, getMemoryMapInsights, manifestMemoryImage } from './services/geminiService';
 import { sound } from './services/audioService';
 
-// --- STYLES & ANIMATIONS ---
-const styles = {
-  glass: "bg-white/40 backdrop-blur-2xl border border-white/60 shadow-xl",
-  card: "bg-white/80 backdrop-blur-md rounded-[32px] border border-white shadow-sm p-4",
-  button: "active:scale-95 transition-all duration-200 disabled:opacity-50",
-  gradientText: "bg-gradient-to-r from-pink-500 to-rose-400 bg-clip-text text-transparent"
+// --- STYLES ---
+const UI = {
+  glass: "bg-white/30 backdrop-blur-3xl border border-white/50 shadow-2xl rounded-[40px]",
+  button: "active:scale-90 transition-all duration-300 disabled:opacity-40",
+  textPink: "bg-gradient-to-r from-rose-500 to-pink-500 bg-clip-text text-transparent font-black",
+  card: "bg-white/60 backdrop-blur-md rounded-[32px] border border-white shadow-sm p-5",
 };
 
-// --- COMPONENTS ---
-
-// Moving Wrap outside App to fix TypeScript children prop validation errors
-const Wrap = ({ children, title }: { children: React.ReactNode; title?: string }) => (
-  <div className="h-full flex flex-col">
-    {title && <h2 className="text-2xl font-black text-gray-800 mb-6 px-2">{title}</h2>}
-    <div className="flex-1 overflow-y-auto custom-scroll px-2 pb-10">
+// --- CORE UTILS ---
+const Wrap = ({ children, title, subtitle }: { children?: React.ReactNode; title?: string; subtitle?: string }) => (
+  <div className="h-full flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="mb-6 px-2">
+      {title && <h2 className="text-3xl font-black text-gray-800 leading-none tracking-tight">{title}</h2>}
+      {subtitle && <p className="text-[10px] font-bold text-rose-400 uppercase tracking-[0.3em] mt-2">{subtitle}</p>}
+    </div>
+    <div className="flex-1 overflow-y-auto custom-scroll px-2 pb-12">
       {children}
     </div>
   </div>
 );
 
-const ParticleBackground = () => {
-  const [particles, setParticles] = useState<any[]>([]);
-  useEffect(() => {
-    const icons = ['❤️', '✨', '🌸', '☁️', '💎', '🍬'];
-    const p = Array.from({ length: 25 }, (_, i) => ({
-      id: i,
-      icon: icons[Math.floor(Math.random() * icons.length)],
-      left: Math.random() * 100,
-      duration: 8 + Math.random() * 12,
-      delay: Math.random() * 10,
-      size: 12 + Math.random() * 24
-    }));
-    setParticles(p);
-  }, []);
+const IconWrapper = ({ icon, className = "w-6 h-6" }: { icon: React.ReactNode; className?: string }) => (
+  <div className={`${className} flex items-center justify-center`}>{icon}</div>
+);
 
-  return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-      {particles.map((p) => (
-        <div
-          key={p.id}
-          className="particle"
-          style={{
-            left: `${p.left}vw`,
-            '--duration': `${p.duration}s`,
-            animationDelay: `${p.delay}s`,
-            fontSize: `${p.size}px`,
-            opacity: 0.2
-          } as any}
-        >
-          {p.icon}
-        </div>
-      ))}
-    </div>
-  );
-};
+// --- VIEW COMPONENTS ---
 
-const HUD = ({ state, onMute, isMuted }: { state: GameState, onMute: () => void, isMuted: boolean }) => {
-  const [time, setTime] = useState(new Date());
-
-  useEffect(() => {
-    const timer = setInterval(() => setTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  return (
-    <div className="h-24 px-6 pt-8 flex justify-between items-center bg-transparent relative z-50">
-      <div className="flex flex-col">
-        <div className="flex items-center gap-2 mb-1">
-          <div className="bg-gradient-to-r from-pink-500 to-rose-400 text-white px-3 py-1 rounded-full text-[10px] font-black tracking-tighter uppercase shadow-lg shadow-pink-200">
-            {RANKS[state.lvl - 1] || "TRANSCENDENT"}
-          </div>
-          <button onClick={onMute} className="text-xl hover:scale-110 transition-transform">{isMuted ? '🔇' : '🔊'}</button>
-        </div>
-        <div className="jetbrains text-xs font-black text-gray-800 flex items-center gap-2">
-          <span className="text-yellow-500">⭐</span> {state.stars.toLocaleString()}
-          <span className="w-1.5 h-1.5 rounded-full bg-pink-300 opacity-40"></span>
-          <span className="text-pink-500">LVL</span> {state.lvl}
-        </div>
-      </div>
-
-      <div className="flex flex-col items-center">
-        <div className="jetbrains text-2xl font-black text-pink-600 tabular-nums drop-shadow-sm">
-          {time.getHours().toString().padStart(2, '0')}:{time.getMinutes().toString().padStart(2, '0')}
-        </div>
-        <div className="w-24 h-1.5 bg-white/50 rounded-full overflow-hidden mt-1 border border-white/40">
-          <div 
-            className="h-full bg-gradient-to-r from-yellow-400 to-orange-300 transition-all duration-700" 
-            style={{ width: `${state.xp}%` }} 
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-col items-end w-20">
-        <div className="flex items-center gap-1 mb-1">
-          <span className="text-[9px] font-black text-pink-400 tracking-widest uppercase">Milk</span>
-          <span className="text-[10px]">🥛</span>
-        </div>
-        <div className="w-full h-1.5 bg-white/50 rounded-full overflow-hidden border border-white/40">
-          <div 
-            className="h-full bg-gradient-to-r from-cyan-400 to-blue-400 transition-all duration-700" 
-            style={{ width: `${state.milk}%` }} 
-          />
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// --- VIEWS ---
-
-const DashboardView = ({ state, dispatch }: { state: GameState, dispatch: any }) => {
+const Dashboard = ({ state, dispatch }: { state: GameState; dispatch: any }) => {
   const activePet = useMemo(() => state.inv.find(p => p.id === state.activePetId) || state.inv[0], [state.inv, state.activePetId]);
+  const isNight = new Date().getHours() > 18 || new Date().getHours() < 6;
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-8 duration-700 pb-10">
-      <div className="flex justify-between items-start">
-        <div className="relative">
-          <h2 className="text-4xl font-black text-gray-800 leading-tight">Mabuhay, <br/><span className={styles.gradientText}>Angel.</span></h2>
-          <div className="absolute -top-1 -right-4 text-2xl animate-bounce">✨</div>
+    <div className="space-y-8 pb-10">
+      <header className="flex justify-between items-start">
+        <div className="relative group">
+          <h2 className="text-4xl font-black text-gray-800 leading-[0.9] tracking-tighter">
+            {isNight ? 'Evening,' : 'Daylight,'} <br/>
+            <span className={UI.textPink}>Angel.</span>
+          </h2>
+          <div className="absolute -top-4 -right-10 text-rose-500/20 w-12 h-12 group-hover:rotate-12 transition-transform">
+             {isNight ? ICONS.DREAM : ICONS.CLAW}
+          </div>
         </div>
         <div className="text-right">
-          <div className="text-[10px] font-black text-gray-400 tracking-widest uppercase">Streak</div>
-          <div className="text-xl font-black text-pink-500">🔥 {state.dailyStreak}</div>
+          <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Resonance</div>
+          <div className="text-2xl font-black text-rose-500 tabular-nums">{state.resonanceScore}%</div>
         </div>
-      </div>
+      </header>
 
-      {/* Main Feature Highlight */}
+      {/* Main Companion Display */}
       <div 
         onClick={() => dispatch.setView(AppView.PET_ROOM)}
-        className="relative h-48 rounded-[40px] overflow-hidden group cursor-pointer shadow-2xl shadow-pink-100 transition-transform active:scale-95"
+        className="relative h-64 rounded-[50px] overflow-hidden group cursor-pointer shadow-2xl shadow-rose-100 transition-all hover:scale-[1.01] active:scale-95 border border-white/40"
       >
-        <div className="absolute inset-0 bg-gradient-to-br from-pink-100 to-rose-100 animate-pulse-slow"></div>
+        <div className={`absolute inset-0 bg-gradient-to-br ${isNight ? 'from-slate-900 via-purple-900 to-indigo-900' : 'from-rose-50 via-white to-pink-100'} opacity-90 transition-colors duration-1000`}></div>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <div className="text-7xl mb-2 drop-shadow-2xl animate-float">
-            {activePet?.icon || '🧸'}
+          <div className={`text-[120px] drop-shadow-[0_20px_50px_rgba(255,182,193,0.6)] animate-float ${isNight ? 'filter grayscale brightness-150' : ''}`}>
+            {activePet?.icon || '💠'}
           </div>
-          <p className="text-xs font-black text-pink-600 tracking-widest uppercase bg-white/50 px-4 py-1 rounded-full backdrop-blur-md">
-            {activePet?.name || "No Companion"}
-          </p>
+          <div className="absolute bottom-8 px-6 py-2 bg-white/20 backdrop-blur-xl rounded-full border border-white/30">
+            <p className={`text-[10px] font-black uppercase tracking-widest ${isNight ? 'text-white' : 'text-rose-500'}`}>
+              {activePet?.name || "Initializing Companion..."}
+            </p>
+          </div>
         </div>
-        <div className="absolute bottom-4 right-6 text-[10px] font-bold text-pink-400">ENTER ROOM →</div>
       </div>
 
-      {/* Grid Menu */}
-      <div className="grid grid-cols-4 gap-3">
+      {/* Action Grid */}
+      <div className="grid grid-cols-4 gap-4">
         {[
-          { id: AppView.GACHA, icon: '🎡', label: 'CLAW', color: 'bg-orange-100 text-orange-500' },
-          { id: AppView.SHOP, icon: '🏪', label: 'STORE', color: 'bg-blue-100 text-blue-500' },
-          { id: AppView.BATTLE, icon: '⚔️', label: 'BATTLE', color: 'bg-rose-100 text-rose-500' },
-          { id: AppView.SOUL_LINK, icon: '✨', label: 'SOUL', color: 'bg-purple-100 text-purple-500' },
-          { id: AppView.CATALOG, icon: '📖', label: 'INDEX', color: 'bg-emerald-100 text-emerald-500' },
-          { id: AppView.MEMORY_MAP, icon: '📍', label: 'MAP', color: 'bg-cyan-100 text-cyan-500' },
-          { id: AppView.DREAM_TAP, icon: '🍭', label: 'GAME', color: 'bg-amber-100 text-amber-500' },
-          { id: AppView.DIARY, icon: '📓', label: 'LOGS', color: 'bg-slate-100 text-slate-500' },
-        ].map(app => (
+          { id: AppView.GACHA, icon: ICONS.CLAW, label: 'CLAW', bg: 'bg-rose-50' },
+          { id: AppView.SHOP, icon: ICONS.ARMORY, label: 'STORE', bg: 'bg-rose-50' },
+          { id: AppView.BATTLE, icon: ICONS.BATTLE, label: 'GUARD', bg: 'bg-rose-50' },
+          { id: AppView.SOUL_LINK, icon: ICONS.LINK, label: 'LINK', bg: 'bg-rose-50' },
+          { id: AppView.SHRINE, icon: ICONS.SHRINE, label: 'SHRINE', bg: 'bg-rose-50' },
+          { id: AppView.CATALOG, icon: ICONS.INDEX, label: 'INDEX', bg: 'bg-rose-50' },
+          { id: AppView.DREAM_TAP, icon: ICONS.DREAM, label: 'DREAM', bg: 'bg-rose-50' },
+          { id: AppView.MEMORY_MAP, icon: ICONS.MAP, label: 'MAP', bg: 'bg-rose-50' },
+        ].map(item => (
           <button
-            key={app.id}
-            onClick={() => { sound.playSfx('click'); dispatch.setView(app.id); }}
-            className={`aspect-square ${app.color} rounded-[32px] p-2 flex flex-col items-center justify-center transition-all hover:scale-110 active:scale-90 shadow-sm border border-white`}
+            key={item.id}
+            onClick={() => { sound.playSfx('click'); dispatch.setView(item.id); }}
+            className={`aspect-square ${item.bg} rounded-[32px] flex flex-col items-center justify-center transition-all hover:scale-105 shadow-sm border border-white/60 active:scale-90`}
           >
-            <span className="text-2xl mb-1">{app.icon}</span>
-            <span className="text-[8px] font-black uppercase tracking-widest">{app.label}</span>
+            <div className="w-6 h-6 text-rose-500 mb-1.5">{item.icon}</div>
+            <span className="text-[8px] font-black text-rose-400 tracking-tighter uppercase">{item.label}</span>
           </button>
         ))}
       </div>
 
-      <div className={`${styles.card} bg-gradient-to-br from-white to-pink-50 p-6`}>
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-[10px] font-black text-gray-400 tracking-widest uppercase">Resonance Protocol</h3>
-          <span className="animate-ping w-2 h-2 rounded-full bg-pink-500"></span>
-        </div>
-        <p className="text-sm font-semibold text-gray-700 leading-relaxed italic">"Ang pagmamahal ay parang code; kailangan ng regular update para hindi mag-crash."</p>
+      {/* Manifestation Section */}
+      <div className={`${UI.card} overflow-hidden relative group bg-white/80`}>
+        <div className="absolute top-0 right-0 p-8 text-rose-500/5 group-hover:scale-[3] transition-transform duration-1000 ease-out">{ICONS.SHRINE}</div>
+        <h3 className="text-[10px] font-black text-rose-400 tracking-widest uppercase mb-2">Manifestation</h3>
+        <p className="text-sm font-bold text-gray-800 leading-snug">Draw a vision from the saturated void.</p>
         <button
-          onClick={() => { sound.playSfx('powerup'); dispatch.doEffort(); }}
-          className="w-full mt-6 bg-gray-900 text-white py-4 rounded-3xl font-black text-[10px] tracking-widest hover:bg-pink-600 transition-colors shadow-xl"
+          onClick={() => dispatch.manifest()}
+          className="w-full mt-6 bg-gray-900 text-white py-4 rounded-[24px] font-black text-[10px] tracking-widest hover:bg-rose-600 transition-colors shadow-2xl shadow-rose-200 uppercase"
         >
-          SEND HEARTPULSE (+30 XP)
+          Begin Ritual (200 ⭐)
         </button>
       </div>
     </div>
   );
 };
 
-const PetRoomView = ({ state, dispatch }: { state: GameState, dispatch: any }) => {
-  const activePet = state.inv.find(p => p.id === state.activePetId) || state.inv[0];
-  const [isPetting, setIsPetting] = useState(false);
-
-  const handlePet = () => {
-    if (!activePet) return;
-    setIsPetting(true);
-    sound.playSfx('powerup');
-    dispatch.addStars(1);
-    setTimeout(() => setIsPetting(false), 500);
-  };
-
-  if (!activePet) {
-    return (
-      <div className="h-full flex flex-col items-center justify-center text-center p-10 space-y-4">
-        <div className="text-6xl">🫙</div>
-        <p className="font-bold text-gray-400">Empty room... visit the Claw Machine to find a companion!</p>
-        <button onClick={() => dispatch.setView(AppView.GACHA)} className="bg-pink-500 text-white px-6 py-2 rounded-full font-bold">GO TO CLAW</button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="h-full flex flex-col space-y-6 animate-in zoom-in duration-500">
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-2xl font-black text-gray-800">{activePet.name}</h2>
-          <span className="text-[10px] font-black text-pink-500 uppercase tracking-widest">{activePet.rarity} Companion</span>
-        </div>
-        <button onClick={() => dispatch.setView(AppView.INVENTORY)} className="text-xs font-bold text-pink-400 bg-pink-50 px-3 py-1 rounded-full">SWAP</button>
-      </div>
-
-      <div className="flex-1 flex flex-col items-center justify-center relative">
-        <div 
-          onClick={handlePet}
-          className={`text-[120px] cursor-pointer transition-all duration-300 drop-shadow-2xl ${isPetting ? 'scale-125 rotate-6' : 'animate-float hover:scale-110'}`}
-        >
-          {activePet.icon}
-        </div>
-        
-        {isPetting && (
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-            {['❤️', '✨', '🌸'].map((e, i) => (
-              <span key={i} className="absolute animate-ping text-2xl" style={{ top: `${Math.random()*40-20}px`, left: `${Math.random()*40-20}px` }}>{e}</span>
-            ))}
-          </div>
-        )}
-
-        <div className="mt-12 text-center">
-          <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mb-2">Tap to Pet & Bond</p>
-          <div className="bg-white/80 backdrop-blur-md px-6 py-2 rounded-full border border-pink-100 shadow-sm flex items-center gap-2">
-            <span className="text-xs font-black text-pink-500">BOND LEVEL</span>
-            <div className="w-20 h-1.5 bg-pink-100 rounded-full overflow-hidden">
-              <div className="h-full bg-pink-500" style={{ width: '65%' }}></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const DreamTapMinigame = ({ dispatch }: { dispatch: any }) => {
-  const [score, setScore] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(15);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [bubbles, setBubbles] = useState<any[]>([]);
-
-  const startGame = () => {
-    setIsPlaying(true);
-    setScore(0);
-    setTimeLeft(15);
-    setBubbles([]);
-    sound.playSfx('powerup');
-  };
-
-  useEffect(() => {
-    if (!isPlaying) return;
-    const timer = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) {
-          setIsPlaying(false);
-          dispatch.addStars(score * 2);
-          sound.playSfx('win');
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    
-    const bubbleTimer = setInterval(() => {
-      setBubbles(prev => [...prev, {
-        id: Date.now(),
-        left: 10 + Math.random() * 80,
-        top: 10 + Math.random() * 80,
-        icon: ['🍬', '🍭', '⭐', '🌸'][Math.floor(Math.random() * 4)]
-      }].slice(-10));
-    }, 400);
-
-    return () => { clearInterval(timer); clearInterval(bubbleTimer); };
-  }, [isPlaying, score, dispatch]);
-
-  const pop = (id: number) => {
-    sound.playSfx('click');
-    setScore(s => s + 1);
-    setBubbles(prev => prev.filter(b => b.id !== id));
-  };
-
-  return (
-    <div className="h-full flex flex-col items-center justify-center space-y-6 relative overflow-hidden">
-      <div className="text-center z-10">
-        <h2 className="text-3xl font-black text-pink-600 mb-1 uppercase tracking-tighter italic">Dream Tap</h2>
-        <p className="text-[10px] font-black text-gray-400 tracking-widest mb-6">GRAB SWEETS FOR STARS</p>
-        
-        {!isPlaying ? (
-          <div className="space-y-4">
-             {score > 0 && <p className="font-black text-2xl text-pink-500">Score: {score}! (+{score*2} ⭐)</p>}
-             <button onClick={startGame} className="bg-gray-900 text-white px-10 py-4 rounded-[32px] font-black text-xs tracking-widest shadow-xl">START GAME</button>
-          </div>
-        ) : (
-          <div className="flex gap-10">
-            <div>
-              <div className="text-[10px] font-black text-gray-400">TIME</div>
-              <div className="text-3xl font-black text-rose-500 tabular-nums">{timeLeft}s</div>
-            </div>
-            <div>
-              <div className="text-[10px] font-black text-gray-400">STARS</div>
-              <div className="text-3xl font-black text-amber-500 tabular-nums">{score}</div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {isPlaying && bubbles.map(b => (
-        <button
-          key={b.id}
-          onClick={() => pop(b.id)}
-          className="absolute text-4xl animate-in zoom-in duration-300 hover:scale-125 transition-transform p-4"
-          style={{ left: `${b.left}%`, top: `${b.top}%` }}
-        >
-          {b.icon}
-        </button>
-      ))}
-    </div>
-  );
-};
-
-// --- MAIN APP LOGIC ---
+// --- CORE APP ---
 
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [view, setView] = useState<AppView>(AppView.HOME);
   const [isMuted, setIsMuted] = useState(false);
   const [state, setState] = useState<GameState>(() => {
-    const saved = localStorage.getItem('angelos_transcend_v3');
+    const saved = localStorage.getItem('angels_world_v4');
     if (saved) return JSON.parse(saved);
     return {
-      stars: 1000, lvl: 1, xp: 0, milk: 100, inv: [MASTER_PLUSHIES[0]], ownedMoves: [0], ehp: 100,
-      discoveredIds: [1], logs: ["Transcendence Protocol Active."], lastSaved: Date.now(),
-      dailyStreak: 1, mood: 'Neutral', activePetId: 1
+      stars: 1500, lvl: 1, xp: 0, milk: 100, inv: [MASTER_PLUSHIES[0]], ownedMoves: [0], ehp: 100,
+      discoveredIds: [1], logs: ["Awakening protocol initialized."], lastSaved: Date.now(),
+      dailyStreak: 1, memories: [], achievements: [], resonanceScore: 100, activePetId: 1
     };
   });
   const [toastMsg, setToastMsg] = useState('');
 
   const save = useCallback((newState: GameState) => {
-    localStorage.setItem('angelos_transcend_v3', JSON.stringify(newState));
+    localStorage.setItem('angels_world_v4', JSON.stringify(newState));
   }, []);
 
-  const handleMute = () => {
-    const muted = sound.toggleMute();
-    setIsMuted(muted);
+  const addLog = (msg: string) => {
+    const log = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    setState(prev => {
+      const newState = { ...prev, logs: [log, ...prev.logs].slice(0, 100) };
+      save(newState);
+      return newState;
+    });
   };
 
   const showToast = (msg: string) => {
@@ -366,29 +146,6 @@ export default function App() {
     setTimeout(() => setToastMsg(''), 3000);
   };
 
-  const addLog = (msg: string) => {
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const log = `[${time}] ${msg}`;
-    setState(prev => {
-      const newState = { ...prev, logs: [...prev.logs, log].slice(-50) };
-      save(newState);
-      return newState;
-    });
-  };
-
-  const checkLvl = (s: GameState) => {
-    let { lvl, xp } = s;
-    while (xp >= 100) {
-      lvl++;
-      xp -= 100;
-      sound.playSfx('win');
-      addLog(`RANK UP: ${RANKS[lvl - 1] || 'LEGEND'}`);
-      showToast(`LEVEL UP! New Rank: ${RANKS[lvl - 1]}`);
-    }
-    return { ...s, lvl, xp };
-  };
-
-  // Dispatch functions
   const dispatch = {
     setView,
     toast: showToast,
@@ -399,130 +156,179 @@ export default function App() {
         return newState;
       });
     },
-    addToInv: (item: Plushie) => {
-      setState(prev => {
-        const disc = prev.discoveredIds.includes(item.id) ? prev.discoveredIds : [...prev.discoveredIds, item.id];
-        const newState = { ...prev, inv: [...prev.inv, item], discoveredIds: disc };
-        addLog(`Found ${item.name}`);
-        save(newState);
-        return newState;
-      });
-    },
-    buyMove: (m: any) => {
-      if (state.stars < m.price) return showToast("Kulang ang Stars! ⭐");
-      sound.playSfx('powerup');
-      setState(prev => {
-        const newState = { ...prev, stars: prev.stars - m.price, ownedMoves: [...prev.ownedMoves, m.id] };
-        addLog(`Acquired ${m.name}`);
-        save(newState);
-        return newState;
-      });
-    },
-    doEffort: () => {
-      if (state.milk < 15) return showToast("Kailangan ng pahinga... 🥛");
-      setState(prev => {
-        const newState = { ...prev, xp: prev.xp + 30, milk: prev.milk - 15 };
-        const leveled = checkLvl(newState);
-        save(leveled);
-        return leveled;
-      });
-    },
     dealDmg: (val: number, isCrit: boolean) => {
       sound.playSfx('hit');
       setState(prev => {
-        let ehp = prev.ehp - val;
+        let ehp = prev.ehp - (isCrit ? val * 2 : val);
         let stars = prev.stars;
         let xp = prev.xp;
         if (ehp <= 0) {
           ehp = 100;
-          stars += 250;
+          stars += 350;
           xp += 60;
           sound.playSfx('win');
-          addLog("Guardian Reclaimed.");
+          addLog("Guardian Reclaimed. Saturated stars harvested.");
         }
-        const newState = { ...prev, ehp, stars, xp, milk: Math.max(0, prev.milk - 20) };
-        const leveled = checkLvl(newState);
-        save(leveled);
-        return leveled;
+        const newState = { ...prev, ehp, stars, xp, milk: Math.max(0, prev.milk - 12) };
+        save(newState);
+        return newState;
       });
     },
-    setActivePet: (id: number) => {
-       setState(prev => {
-         const newState = { ...prev, activePetId: id };
-         save(newState);
-         return newState;
-       });
-       showToast("Pet Swapped!");
+    addToInv: (item: Plushie) => {
+      setState(prev => {
+        const discovered = prev.discoveredIds.includes(item.id) ? prev.discoveredIds : [...prev.discoveredIds, item.id];
+        const newState = { ...prev, inv: [...prev.inv, item], discoveredIds: discovered };
+        addLog(`Fragment found: ${item.name}`);
+        save(newState);
+        return newState;
+      });
+    },
+    manifest: async () => {
+      if (state.stars < 200) return showToast("Insufficient stars! ⭐");
+      const concept = prompt("Describe the vision you seek to manifest:");
+      if (!concept) return;
+
+      sound.playSfx('powerup');
+      showToast("Channeling memory void...");
+      const url = await manifestMemoryImage(concept);
+      
+      if (url) {
+        const newMem: Memory = {
+          id: Date.now().toString(),
+          title: concept,
+          description: "Synthesized from fragment echoes.",
+          imageUrl: url,
+          date: Date.now()
+        };
+        setState(prev => {
+          const newState = { ...prev, stars: prev.stars - 200, memories: [...prev.memories, newMem] };
+          save(newState);
+          return newState;
+        });
+        setView(AppView.SHRINE);
+        sound.playSfx('win');
+      } else {
+        showToast("Ritual disrupted. Try again.");
+      }
     }
   };
 
   useEffect(() => {
-    const timer = setInterval(() => {
+    const passiveRegen = setInterval(() => {
       setState(prev => {
         if (prev.milk < 100) {
-          const newState = { ...prev, milk: Math.min(100, prev.milk + 1.5) };
+          const newState = { ...prev, milk: Math.min(100, prev.milk + 3) };
           save(newState);
           return newState;
         }
         return prev;
       });
-    }, 8000);
-    return () => clearInterval(timer);
+    }, 12000);
+    return () => clearInterval(passiveRegen);
   }, [save]);
 
-  const renderView = () => {
-    switch (view) {
-      case AppView.HOME: return <DashboardView state={state} dispatch={dispatch} />;
-      case AppView.PET_ROOM: return <PetRoomView state={state} dispatch={dispatch} />;
-      case AppView.DREAM_TAP: return <DreamTapMinigame dispatch={dispatch} />;
-      case AppView.GACHA: return <Wrap title="Kitty Claw"><ClawMachineView state={state} dispatch={dispatch} /></Wrap>;
-      case AppView.SHOP: return <Wrap title="The Arsenal"><ShopView state={state} dispatch={dispatch} /></Wrap>;
-      case AppView.INVENTORY: return <Wrap title="Collection"><InventoryView state={state} dispatch={dispatch} /></Wrap>;
-      case AppView.BATTLE: return <Wrap><BattleView state={state} dispatch={dispatch} /></Wrap>;
-      case AppView.CATALOG: return <Wrap title="Index"><CatalogView state={state} /></Wrap>;
-      case AppView.SOUL_LINK: return <Wrap title="Soul Link"><SoulLinkView /></Wrap>;
-      case AppView.DIARY: return <Wrap title="Logs"><DiaryView state={state} /></Wrap>;
-      case AppView.MEMORY_MAP: return <Wrap title="Memory Map"><MemoryMapView /></Wrap>;
-      default: return <DashboardView state={state} dispatch={dispatch} />;
-    }
-  };
-
   if (showIntro) return (
-    <div className="bg-white">
-      <IntroScreen onComplete={() => { setShowIntro(false); sound.playBgm(); }} />
+    <div className="bg-white h-screen w-screen fixed inset-0 z-[99999] flex flex-col items-center justify-center p-12 text-center animate-in fade-in duration-1000">
+       <div className="text-rose-500 w-32 h-32 mb-10 animate-float">
+          {ICONS.LINK}
+       </div>
+       <h1 className="playfair text-6xl text-rose-500 font-black mb-4 tracking-tighter">Angel's World</h1>
+       <p className="jetbrains text-[10px] tracking-[0.6em] text-gray-400 uppercase mb-16">Transcendent Awakening</p>
+       <div className="max-w-xs mb-16 space-y-4">
+          <p className="text-sm text-gray-500 font-medium italic animate-pulse">"{INTRO_TEXTS[Math.floor(Date.now()/5000) % INTRO_TEXTS.length].text}"</p>
+       </div>
+       <button 
+         onClick={() => { setShowIntro(false); sound.playBgm(); }}
+         className="group relative bg-gray-900 text-white px-20 py-7 rounded-full font-black text-xs tracking-widest shadow-[0_20px_40px_rgba(0,0,0,0.1)] hover:scale-105 active:scale-95 transition-all overflow-hidden"
+       >
+         <span className="relative z-10">AWAKEN SOUL</span>
+         <div className="absolute inset-0 bg-rose-500 translate-y-full group-hover:translate-y-0 transition-transform duration-300"></div>
+       </button>
     </div>
   );
 
   return (
-    <div className="h-screen w-screen flex flex-col relative overflow-hidden bg-[#fff5f7]">
-      <ParticleBackground />
-      
+    <div className="h-screen w-screen flex flex-col relative overflow-hidden bg-[#fff9fa]">
+      {/* Atmosphere particles */}
+      <div className="fixed inset-0 pointer-events-none opacity-20 z-0">
+        {Array.from({length: 15}).map((_, i) => (
+          <div 
+            key={i} 
+            className="absolute animate-float text-rose-300 w-8 h-8" 
+            style={{
+              top: `${Math.random()*100}%`,
+              left: `${Math.random()*100}%`,
+              animationDuration: `${7+Math.random()*12}s`,
+              animationDelay: `${Math.random()*5}s`,
+            }}
+          >
+            {ICONS.LINK}
+          </div>
+        ))}
+      </div>
+
       {toastMsg && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[2000] bg-gray-900 text-white px-8 py-4 rounded-full text-[10px] font-black tracking-widest shadow-2xl animate-in fade-in slide-in-from-top-12 border border-white/20">
-          {toastMsg.toUpperCase()}
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[3000] bg-gray-900 text-white px-10 py-5 rounded-full text-[9px] font-black tracking-[0.4em] shadow-2xl animate-in fade-in slide-in-from-top-12 border border-white/10 uppercase">
+          {toastMsg}
         </div>
       )}
 
-      <HUD state={state} onMute={handleMute} isMuted={isMuted} />
+      {/* HUD */}
+      <div className="h-32 px-10 pt-12 flex justify-between items-center relative z-50">
+        <div className="flex flex-col">
+           <div className="flex items-center gap-4 mb-2">
+              <div className="bg-gray-900 text-white px-5 py-2 rounded-full text-[9px] font-black tracking-widest uppercase shadow-xl border border-white/10">
+                {RANKS[state.lvl-1] || "TRANSCENDENT"}
+              </div>
+              <button onClick={() => setIsMuted(sound.toggleMute())} className="text-rose-500 w-6 h-6 hover:scale-110 transition-transform">
+                {isMuted ? ICONS.MUTE : ICONS.UNMUTE}
+              </button>
+           </div>
+           <div className="jetbrains text-xs font-black text-gray-800 flex items-center gap-4">
+              <span className="text-rose-500 tracking-tighter">STARS</span> {state.stars.toLocaleString()}
+              <div className="w-1 h-1 rounded-full bg-rose-200"></div>
+              <span className="text-rose-400 uppercase tracking-tighter">Lvl {state.lvl}</span>
+           </div>
+        </div>
+        <div className="text-right flex flex-col items-end">
+           <div className="text-[9px] font-black text-rose-400 uppercase tracking-widest mb-1.5 opacity-60">Saturation</div>
+           <div className="w-36 h-2 bg-white rounded-full overflow-hidden border border-rose-50 shadow-inner">
+              <div className="h-full bg-gradient-to-r from-rose-500 to-pink-400 transition-all duration-700 ease-out" style={{ width: `${state.milk}%` }}></div>
+           </div>
+        </div>
+      </div>
 
-      <main className="flex-1 px-6 pt-2 pb-32 relative z-10 overflow-hidden">
-        <div className="h-full bg-white/40 backdrop-blur-3xl rounded-[48px] border border-white/80 shadow-[0_32px_64px_-16px_rgba(255,182,193,0.3)] overflow-hidden flex flex-col p-6">
-          {renderView()}
+      {/* VIEWPORT */}
+      <main className="flex-1 px-8 pt-2 pb-36 relative z-10">
+        <div className="h-full bg-white/50 backdrop-blur-3xl rounded-[60px] border border-white shadow-[0_40px_100px_-20px_rgba(255,182,193,0.3)] overflow-hidden p-10">
+           {view === AppView.HOME && <Dashboard state={state} dispatch={dispatch} />}
+           {view === AppView.BATTLE && <BattleView state={state} dispatch={dispatch} />}
+           {view === AppView.SHRINE && <ShrineView state={state} />}
+           {view === AppView.SOUL_LINK && <SoulLinkView />}
+           {view === AppView.GACHA && <ClawMachineView state={state} dispatch={dispatch} />}
+           {view === AppView.SHOP && <ShopView state={state} dispatch={dispatch} />}
+           {view === AppView.INVENTORY && <InventoryView state={state} dispatch={dispatch} />}
+           {view === AppView.CATALOG && <CatalogView state={state} />}
+           {view === AppView.DREAM_TAP && <DreamTapView dispatch={dispatch} />}
+           {view === AppView.MEMORY_MAP && <MemoryMapView />}
+           {view === AppView.PET_ROOM && <PetRoomView state={state} dispatch={dispatch} />}
+           {view === AppView.DIARY && <DiaryView state={state} />}
         </div>
       </main>
 
-      <nav className="fixed bottom-10 left-1/2 -translate-x-1/2 bg-white/60 backdrop-blur-2xl border border-white px-8 py-5 rounded-full shadow-2xl flex gap-10 z-[1000] group">
+      {/* NAVIGATION DOCK */}
+      <nav className="fixed bottom-14 left-1/2 -translate-x-1/2 bg-white/60 backdrop-blur-2xl border border-white/80 px-10 py-7 rounded-full shadow-[0_30px_60px_-15px_rgba(0,0,0,0.1)] flex gap-12 z-[2000] animate-in slide-in-from-bottom-20 duration-1000 ease-out">
         {[
-          { id: AppView.HOME, icon: '🏠' },
-          { id: AppView.PET_ROOM, icon: '🐈' },
-          { id: AppView.GACHA, icon: '🎡' },
-          { id: AppView.INVENTORY, icon: '🎒' },
-          { id: AppView.BATTLE, icon: '⚔️' },
+          { id: AppView.HOME, icon: ICONS.HOME },
+          { id: AppView.BATTLE, icon: ICONS.BATTLE },
+          { id: AppView.SHRINE, icon: ICONS.SHRINE },
+          { id: AppView.SOUL_LINK, icon: ICONS.LINK },
+          { id: AppView.GACHA, icon: ICONS.CLAW },
         ].map(item => (
-          <button
-            key={item.id}
+          <button 
+            key={item.id} 
             onClick={() => { sound.playSfx('click'); setView(item.id); }}
-            className={`text-2xl transition-all duration-300 ${view === item.id ? 'scale-125 -translate-y-3 grayscale-0 text-pink-500' : 'grayscale opacity-40 hover:opacity-100 hover:scale-110'}`}
+            className={`w-7 h-7 transition-all duration-500 ${view === item.id ? 'scale-150 -translate-y-4 text-rose-500 drop-shadow-[0_10px_20px_rgba(244,63,94,0.3)]' : 'opacity-20 grayscale hover:opacity-50'}`}
           >
             {item.icon}
           </button>
@@ -532,225 +338,205 @@ export default function App() {
   );
 }
 
-// --- SHARED VIEW COMPONENTS (REFINED) ---
+// --- SUB-VIEW COMPONENTS ---
 
-const IntroScreen = ({ onComplete }: { onComplete: () => void }) => {
-  const [idx, setIdx] = useState(0);
-
-  useEffect(() => {
-    if (idx < INTRO_TEXTS.length) {
-      const timer = setTimeout(() => setIdx(idx + 1), 2800);
-      return () => clearTimeout(timer);
-    }
-  }, [idx]);
-
-  if (idx >= INTRO_TEXTS.length) {
-    return (
-      <div className="fixed inset-0 z-[10000] bg-white flex flex-col items-center justify-center p-10 text-center animate-in fade-in duration-1000">
-        <div className="text-8xl mb-8 animate-float">🌸</div>
-        <h1 className="playfair text-5xl text-[#ff4d6d] mb-4">Angel's World</h1>
-        <p className="jetbrains text-[10px] tracking-[0.4em] text-gray-400 mb-12 uppercase">Transcendence Protocol 3.0</p>
-        <button
-          onClick={onComplete}
-          className="bg-gray-900 text-white px-12 py-5 rounded-full font-black shadow-2xl hover:scale-105 active:scale-95 transition-all uppercase tracking-widest text-xs"
-        >
-          Wake Up
-        </button>
-      </div>
-    );
-  }
+const BattleView = ({ state, dispatch }: { state: GameState; dispatch: any }) => {
+  const [shaking, setShaking] = useState(false);
+  const handleAttack = (m: any) => {
+    setShaking(true);
+    dispatch.dealDmg(m.dmg, Math.random() < 0.25);
+    setTimeout(() => setShaking(false), 300);
+  };
 
   return (
-    <div className="fixed inset-0 z-[10000] bg-white flex flex-col items-center justify-center p-10 text-center">
-      <div className="animate-in slide-in-from-bottom-12 fade-in duration-1000 max-w-sm">
-        <p className="text-2xl leading-relaxed text-gray-800 font-medium">
-          {INTRO_TEXTS[idx].text.split(INTRO_TEXTS[idx].highlight).map((part, i, arr) => (
-            <React.Fragment key={i}>
-              {part}
-              {i < arr.length - 1 && (
-                <span className="text-[#ff4d6d] font-black underline decoration-pink-100 underline-offset-8">
-                  {INTRO_TEXTS[idx].highlight}
-                </span>
-              )}
-            </React.Fragment>
-          ))}
-        </p>
+    <Wrap title="Heart Guard" subtitle="Banish the voids from your memory lane">
+      <div className={`relative mb-10 transition-transform duration-75 ${shaking ? 'animate-shake' : ''}`}>
+        <div className="bg-gray-900 rounded-[50px] p-12 text-center border-4 border-white/10 shadow-2xl overflow-hidden relative group">
+           <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(244,63,94,0.1),transparent_80%)] animate-pulse"></div>
+           <div className="text-[120px] drop-shadow-[0_0_50px_rgba(244,63,94,0.4)] mb-8 animate-float filter brightness-125 grayscale opacity-80 group-hover:grayscale-0 group-hover:opacity-100 transition-all duration-1000">👺</div>
+           <div className="relative z-10">
+              <p className="text-[9px] font-black text-rose-500 tracking-[0.5em] uppercase mb-5">Entity Fragment v.Null</p>
+              <div className="h-4 w-full bg-gray-800/50 rounded-full overflow-hidden border border-white/5 shadow-inner">
+                 <div className="h-full bg-gradient-to-r from-rose-600 via-rose-500 to-pink-400 transition-all duration-500" style={{ width: `${state.ehp}%` }}></div>
+              </div>
+              <p className="jetbrains text-xs font-bold mt-5 text-rose-500/80 tabular-nums">RESONANCE AT {state.ehp}%</p>
+           </div>
+        </div>
       </div>
-    </div>
+
+      <div className="grid grid-cols-2 gap-5">
+        {state.ownedMoves.map(mid => {
+          const m = SHOP_MOVES.find(x => x.id === mid)!;
+          return (
+            <button
+              key={mid}
+              onClick={() => handleAttack(m)}
+              className="bg-white p-7 rounded-[40px] shadow-sm border border-white/40 hover:border-rose-200 group flex flex-col items-center text-center transition-all active:scale-95"
+            >
+              <div className="text-3xl mb-3 group-hover:scale-125 transition-transform duration-500">{m.icon}</div>
+              <div className="font-black text-[9px] text-gray-800 uppercase tracking-tighter mb-2">{m.name}</div>
+              <div className="text-rose-500 font-black text-[11px] bg-rose-50 px-3 py-1 rounded-full">-{m.dmg} ATK</div>
+            </button>
+          );
+        })}
+      </div>
+    </Wrap>
   );
 };
 
-// Re-using simplified logic for sub-views but with higher polish
-const InventoryView = ({ state, dispatch }: any) => (
-  <div className="grid grid-cols-3 gap-3">
-    {state.inv.map((item: any, i: number) => (
-      <div 
-        key={i} 
-        onClick={() => dispatch.setActivePet(item.id)}
-        className={`group bg-white p-4 rounded-3xl border border-white shadow-sm flex flex-col items-center cursor-pointer transition-all hover:border-pink-200 ${state.activePetId === item.id ? 'ring-2 ring-pink-500 ring-offset-2' : ''}`}
-      >
-        <div className="text-4xl mb-2 group-hover:scale-110 transition-transform">{item.icon}</div>
-        <div className="text-[9px] font-black text-gray-400 uppercase tracking-tighter text-center leading-none">{item.name}</div>
-        {state.activePetId !== item.id && (
-          <button
-            onClick={(e) => { e.stopPropagation(); sound.playSfx('click'); dispatch.sellItem?.(i); }}
-            className="mt-3 text-[8px] font-black text-gray-300 hover:text-rose-500 transition-colors"
-          >
-            DISSOLVE
-          </button>
-        )}
-      </div>
-    ))}
-  </div>
-);
-
-const BattleView = ({ state, dispatch }: any) => (
-  <div className="space-y-6">
-    <div className="bg-gradient-to-br from-gray-900 to-black rounded-[40px] p-8 border border-white/10 text-center shadow-2xl overflow-hidden relative">
-      <div className="absolute inset-0 opacity-20 pointer-events-none">
-        <div className="h-full w-full bg-[radial-gradient(circle,rgba(255,0,0,0.4)_0%,transparent_70%)]"></div>
-      </div>
-      <div className="text-9xl mb-6 drop-shadow-[0_0_30px_rgba(255,0,0,0.5)] animate-shake">👹</div>
-      <p className="text-[10px] font-black text-red-400 uppercase tracking-[0.3em] mb-3">Distraction v2.0</p>
-      <div className="w-full h-3 bg-gray-800 rounded-full overflow-hidden border border-white/5">
-        <div className="h-full bg-red-500 transition-all duration-300" style={{ width: `${state.ehp}%` }} />
-      </div>
-      <p className="jetbrains text-xs font-bold mt-3 text-red-400 tabular-nums">{state.ehp}% HP</p>
-    </div>
-
-    <div className="grid grid-cols-2 gap-4">
-      {state.ownedMoves.map((mid: number) => {
-        const m = SHOP_MOVES.find(x => x.id === mid)!;
-        return (
-          <button
-            key={mid}
-            onClick={() => dispatch.dealDmg(m.dmg, Math.random() < 0.2)}
-            className="bg-white p-6 rounded-[32px] shadow-sm border border-white hover:border-rose-400 transition-all flex flex-col items-center text-center group"
-          >
-            <span className="text-3xl mb-2 group-hover:rotate-12 transition-transform">{m.icon}</span>
-            <span className="text-[10px] font-black text-gray-800 uppercase tracking-tighter">{m.name}</span>
-            <span className="text-[9px] font-bold text-rose-500 mt-1">{m.dmg} ATK</span>
-          </button>
-        );
-      })}
-    </div>
-  </div>
-);
-
-// (Other views are simplified but logic follows the same dispatch structure)
 const SoulLinkView = () => {
   const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const sendMessage = async () => {
-    if (!input.trim()) return;
+  const scroll = useRef<HTMLDivElement>(null);
+  
+  useEffect(() => { scroll.current?.scrollTo({top: scroll.current.scrollHeight, behavior: 'smooth'}); }, [messages]);
+
+  const send = async () => {
+    if (!input.trim() || loading) return;
     setMessages(prev => [...prev, { role: 'user', text: input }]);
+    const currentInput = input;
     setInput('');
     setLoading(true);
-    const res = await getSoulResonance(input, messages.map(m => ({ role: m.role, parts: [{text: m.text}] })));
-    setMessages(prev => [...prev, { role: 'model', text: res || "Connection lost..." }]);
+    const res = await getSoulResonance(currentInput, messages.map(m => ({ role: m.role, parts: [{text: m.text}] })));
+    setMessages(prev => [...prev, { role: 'model', text: res || "Connection hazy..." }]);
     setLoading(false);
   };
+
   return (
     <div className="h-full flex flex-col">
-       <div className="flex-1 space-y-4 mb-4">
+       <div ref={scroll} className="flex-1 space-y-8 overflow-y-auto mb-6 pr-2 custom-scroll scroll-smooth">
+         {messages.length === 0 && (
+           <div className="h-full flex flex-col items-center justify-center opacity-30 space-y-4">
+              <div className="w-16 h-16 text-rose-500">{ICONS.LINK}</div>
+              <p className="text-[10px] font-black uppercase tracking-widest">Awaiting Resonance...</p>
+           </div>
+         )}
          {messages.map((m, i) => (
-           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-             <div className={`p-4 rounded-[24px] text-xs font-medium max-w-[85%] ${m.role === 'user' ? 'bg-pink-500 text-white' : 'bg-gray-100 text-gray-800'}`}>{m.text}</div>
+           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-4`}>
+             <div className={`p-6 rounded-[35px] text-xs font-bold leading-relaxed max-w-[85%] ${m.role === 'user' ? 'bg-gray-900 text-white' : 'bg-white text-gray-800 shadow-sm border border-rose-50'}`}>
+               {m.text}
+             </div>
            </div>
          ))}
-         {loading && <div className="text-[10px] animate-pulse text-pink-400">Syncing...</div>}
+         {loading && (
+           <div className="flex justify-start animate-in fade-in">
+             <div className="bg-rose-50 p-6 rounded-[35px] flex gap-2">
+                <div className="w-2 h-2 rounded-full bg-rose-300 animate-bounce"></div>
+                <div className="w-2 h-2 rounded-full bg-rose-400 animate-bounce [animation-delay:0.2s]"></div>
+                <div className="w-2 h-2 rounded-full bg-rose-500 animate-bounce [animation-delay:0.4s]"></div>
+             </div>
+           </div>
+         )}
        </div>
-       <div className="flex gap-2">
-         <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendMessage()} className="flex-1 bg-gray-50 border-0 rounded-full px-6 py-3 text-xs outline-none" placeholder="Say something..." />
-         <button onClick={sendMessage} className="bg-gray-900 text-white w-12 h-12 rounded-full flex items-center justify-center">✨</button>
+       <div className="flex gap-4">
+         <input 
+           value={input} 
+           onChange={e => setInput(e.target.value)} 
+           onKeyDown={e => e.key === 'Enter' && send()} 
+           placeholder="Whisper into the world..." 
+           className="flex-1 bg-white border border-rose-50 rounded-[30px] px-8 py-5 text-xs font-bold outline-none focus:ring-4 focus:ring-rose-100 transition-all shadow-sm" 
+         />
+         <button onClick={send} className="bg-gray-900 text-white w-16 h-16 rounded-full flex items-center justify-center shadow-2xl active:scale-90 transition-transform">
+            <div className="w-6 h-6">{ICONS.LINK}</div>
+         </button>
        </div>
     </div>
   );
 };
 
+const ShrineView = ({ state }: { state: GameState }) => (
+  <Wrap title="Sacred Shrine" subtitle="Manifested visions of the saturated void">
+    <div className="grid grid-cols-1 gap-8">
+      {state.memories.length === 0 ? (
+        <div className="py-24 text-center opacity-20 space-y-4">
+           <div className="w-16 h-16 mx-auto">{ICONS.SHRINE}</div>
+           <p className="text-[10px] font-black uppercase tracking-[0.4em]">The shrine is silent.</p>
+        </div>
+      ) : (
+        state.memories.slice().reverse().map(mem => (
+          <div key={mem.id} className="bg-white rounded-[50px] overflow-hidden shadow-2xl border border-white group animate-in zoom-in duration-1000">
+            <div className="relative overflow-hidden aspect-square">
+               <img src={mem.imageUrl} alt={mem.title} className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110" />
+               <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+            </div>
+            <div className="p-8">
+              <h4 className="font-black text-xl text-gray-800 mb-2 leading-tight">{mem.title}</h4>
+              <p className="text-[9px] text-rose-500 font-black uppercase tracking-widest mb-4 opacity-70">{new Date(mem.date).toLocaleDateString('en-US', {month:'long', day:'numeric', year:'numeric'})}</p>
+              <p className="text-xs text-gray-500 leading-relaxed italic font-medium">"{mem.description}"</p>
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  </Wrap>
+);
+
+// Simplified Logic Handlers for Remaining Views (Stabilized)
 const ClawMachineView = ({state, dispatch}: any) => {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [res, setRes] = useState<any>(null);
-  const play = () => {
-    if (state.stars < 100) return dispatch.toast("Need 100 Stars!");
-    setIsPlaying(true); setRes(null);
-    dispatch.addStars(-100);
-    sound.playSfx('powerup');
+  const [playing, setPlaying] = useState(false);
+  const handlePlay = () => {
+    if (state.stars < 100) return dispatch.toast("Insufficient stars!");
+    setPlaying(true); dispatch.addStars(-100); sound.playSfx('powerup');
     setTimeout(() => {
-      const p = MASTER_PLUSHIES[Math.floor(Math.random() * MASTER_PLUSHIES.length)];
-      setRes(p); setIsPlaying(false); dispatch.addToInv(p);
-      sound.playSfx('win');
-    }, 2000);
+       const p = MASTER_PLUSHIES[Math.floor(Math.random() * MASTER_PLUSHIES.length)];
+       dispatch.addToInv(p); setPlaying(false); sound.playSfx('win');
+    }, 2500);
   };
   return (
-    <div className="text-center space-y-6">
-      <div className="aspect-square max-w-[240px] mx-auto bg-gradient-to-b from-rose-50 to-white rounded-[60px] border-4 border-rose-100 flex flex-col items-center justify-center relative overflow-hidden shadow-inner">
-         {res ? (
-           <div className="animate-in zoom-in duration-500">
-             <div className="text-7xl mb-2">{res.icon}</div>
-             <div className="text-[10px] font-black text-rose-500 uppercase">{res.name}</div>
-           </div>
-         ) : (
-           <div className={`text-7xl ${isPlaying ? 'animate-bounce' : 'animate-float'}`}>{isPlaying ? '🏗️' : '🛸'}</div>
-         )}
+    <Wrap title="Claw Machine" subtitle="Retrieve spirit fragments from the saturation">
+      <div className="flex flex-col items-center py-10 space-y-12">
+        <div className={`w-48 h-48 bg-rose-50 rounded-[60px] flex items-center justify-center text-8xl shadow-inner border-4 border-rose-100 ${playing ? 'animate-bounce' : 'animate-float'}`}>
+           {playing ? '🏗️' : '🛸'}
+        </div>
+        <button onClick={handlePlay} disabled={playing} className="bg-rose-500 text-white px-16 py-6 rounded-full font-black text-xs tracking-widest shadow-2xl active:scale-95 disabled:grayscale">
+          {playing ? 'EXTRACTING...' : 'EXTRACT (100 ⭐)'}
+        </button>
       </div>
-      <button onClick={play} disabled={isPlaying} className="w-full bg-rose-500 text-white py-5 rounded-[32px] font-black text-xs tracking-widest shadow-xl shadow-rose-100 active:scale-95 disabled:bg-gray-200 uppercase">{isPlaying ? 'Processing...' : 'Pull (100 ⭐)'}</button>
-    </div>
+    </Wrap>
   );
 };
 
 const ShopView = ({state, dispatch}: any) => (
-  <div className="space-y-3">
-    {SHOP_MOVES.map(m => (
-      <div key={m.id} className="bg-white p-6 rounded-[32px] shadow-sm flex justify-between items-center border border-white">
-        <div className="flex gap-4 items-center">
-          <div className="text-4xl">{m.icon}</div>
-          <div>
-            <div className="font-black text-xs text-gray-800 uppercase">{m.name}</div>
-            <div className="text-[9px] text-gray-400 italic">{m.desc}</div>
-          </div>
+  <Wrap title="The Store" subtitle="Enhance your transcendental arsenal">
+    <div className="space-y-4">
+      {SHOP_MOVES.map(m => (
+        <div key={m.id} className="bg-white p-7 rounded-[40px] flex justify-between items-center shadow-sm group hover:border-rose-200 border border-white transition-all">
+          <div className="text-4xl group-hover:rotate-12 transition-transform">{m.icon}</div>
+          <div className="flex-1 px-6"><div className="font-black text-xs text-gray-800 uppercase mb-1">{m.name}</div><div className="text-[9px] text-gray-400 italic">{m.desc}</div></div>
+          {state.ownedMoves.includes(m.id) ? <span className="text-[9px] font-black text-rose-200">ACQUIRED</span> :
+          <button onClick={() => dispatch.buyMove?.(m)} className="bg-rose-50 text-rose-500 px-6 py-2 rounded-full font-black text-[10px] active:scale-90 transition-transform">{m.price}⭐</button>}
         </div>
-        {state.ownedMoves.includes(m.id) ? <span className="text-[10px] font-black text-gray-200">HELD</span> : 
-        <button onClick={() => dispatch.buyMove(m)} className="bg-pink-50 text-pink-500 px-4 py-2 rounded-full text-[10px] font-black">{m.price}⭐</button>}
-      </div>
-    ))}
-  </div>
-);
-
-const CatalogView = ({state}: any) => (
-  <div className="grid grid-cols-2 gap-4">
-    {MASTER_PLUSHIES.map(p => (
-      <div key={p.id} className={`p-4 rounded-[32px] border ${state.discoveredIds.includes(p.id) ? 'bg-white border-pink-100' : 'bg-gray-50 border-transparent opacity-20'}`}>
-        <div className="text-3xl mb-1">{state.discoveredIds.includes(p.id) ? p.icon : '?'}</div>
-        <div className="text-[8px] font-black text-gray-400 uppercase tracking-tighter">{state.discoveredIds.includes(p.id) ? p.name : `Object #${p.id}`}</div>
-      </div>
-    ))}
-  </div>
-);
-
-const MemoryMapView = () => {
-  const [msg, setMsg] = useState('');
-  const scan = async () => {
-    setMsg('Searching resonance patterns...');
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      const text = await getMemoryMapInsights({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-      setMsg(text || '');
-    }, () => setMsg('Satellite link failed. Memories remain hidden.'));
-  };
-  return (
-    <div className="text-center space-y-6">
-      <div className="h-40 bg-cyan-50 rounded-[40px] flex items-center justify-center text-6xl">🌍</div>
-      <button onClick={scan} className="bg-cyan-500 text-white px-10 py-4 rounded-full font-black text-xs tracking-widest shadow-lg shadow-cyan-100">SCAN AREA</button>
-      {msg && <p className="text-xs italic text-gray-600 bg-white p-6 rounded-3xl border border-cyan-100">{msg}</p>}
+      ))}
     </div>
-  );
-};
-
-const DiaryView = ({state}: any) => (
-  <div className="space-y-2">
-    {state.logs.slice().reverse().map((l: string, i: number) => (
-      <div key={i} className="bg-white/50 p-3 rounded-2xl border-l-4 border-l-gray-900 jetbrains text-[9px] text-gray-600">{l}</div>
-    ))}
-  </div>
+  </Wrap>
 );
+
+const InventoryView = ({state, dispatch}: any) => (
+  <Wrap title="Collection" subtitle="Synchronized spirit partners">
+    <div className="grid grid-cols-3 gap-5">
+      {state.inv.map((p: any) => (
+        <button 
+          key={p.id} 
+          onClick={() => { sound.playSfx('click'); dispatch.setView(AppView.PET_ROOM); }}
+          className={`bg-white p-6 rounded-[40px] flex flex-col items-center transition-all hover:scale-105 border border-white shadow-sm active:scale-90 ${state.activePetId === p.id ? 'ring-4 ring-rose-100' : ''}`}
+        >
+          <div className="text-4xl mb-3">{p.icon}</div>
+          <div className="text-[8px] font-black text-gray-400 text-center uppercase tracking-tighter leading-none">{p.name}</div>
+        </button>
+      ))}
+    </div>
+  </Wrap>
+);
+
+const CatalogView = ({state}: any) => <Wrap title="Index" subtitle="The grand archive of saturated fragments"><div className="grid grid-cols-4 gap-4">{MASTER_PLUSHIES.map(p => <div key={p.id} className={`aspect-square rounded-[24px] flex items-center justify-center text-xl ${state.discoveredIds.includes(p.id) ? 'bg-white shadow-sm border border-rose-50' : 'bg-gray-100/50 opacity-20'}`}>{state.discoveredIds.includes(p.id) ? p.icon : '?'}</div>)}</div></Wrap>;
+const DreamTapView = ({dispatch}: any) => <Wrap title="Dream Tap" subtitle="Harvest crystal echoes"><div className="h-64 flex items-center justify-center text-8xl animate-pulse cursor-pointer" onClick={() => dispatch.addStars(1)}>🍭</div><p className="text-center text-[10px] font-black text-rose-300">TAP TO HARVEST</p></Wrap>;
+const MemoryMapView = () => <Wrap title="Echo Map" subtitle="Locate resonance points in your region"><div className="bg-rose-50 h-56 rounded-[50px] flex flex-col items-center justify-center p-10 text-center space-y-4">
+  <div className="text-5xl text-rose-200">{ICONS.MAP}</div>
+  <button className="bg-white text-rose-500 px-8 py-3 rounded-full font-black text-[10px] shadow-sm uppercase tracking-widest">SCAN RESONANCE</button>
+</div></Wrap>;
+const PetRoomView = ({state}: any) => <Wrap title="Sanctum" subtitle="Commune with your current fragment"><div className="flex-1 flex flex-col items-center justify-center py-10">
+  <div className="text-[160px] animate-float drop-shadow-[0_20px_40px_rgba(244,63,94,0.3)]">{state.inv.find((p:any)=>p.id===state.activePetId)?.icon || '💠'}</div>
+  <p className="mt-16 text-[10px] font-black text-rose-400 uppercase tracking-[0.5em] animate-pulse">Bonding in progress...</p>
+</div></Wrap>;
+const DiaryView = ({state}: any) => <Wrap title="System" subtitle="Internal resonance logs"><div className="space-y-3">{state.logs.map((l:any, i:any) => <div key={i} className="text-[9px] font-bold text-gray-400 jetbrains bg-white/50 p-4 rounded-3xl border border-white/40">{l}</div>)}</div></Wrap>;

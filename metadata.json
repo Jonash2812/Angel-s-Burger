@@ -1,7 +1,8 @@
 {
-  "name": "Angel's World: Transcendence",
-  "description": "A gamified, sentimental, and highly interactive companion app featuring memory collection, battle systems, and AI-driven soul resonance.",
+  "name": "Angel's World",
+  "description": "The ultimate transcendence. A personalized ethereal companion experience featuring memory manifestation, soul resonance, and protection rituals.",
   "requestFramePermissions": [
+    "camera",
     "geolocation"
   ]
 }

@@ -1,56 +1,73 @@
 
 import { GoogleGenAI } from "@google/genai";
 
-// Always initialize with the direct process.env.API_KEY as a named parameter
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
 export const getSoulResonance = async (message: string, history: { role: 'user' | 'model', parts: { text: string }[] }[]) => {
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+      model: "gemini-3-pro-preview",
       contents: [
         ...history,
         { role: 'user', parts: [{ text: message }] }
       ],
       config: {
-        systemInstruction: `You are the "Angel's Voice", a digital companion for a user in an app called "Angel's World". 
-        Your personality is:
-        - Deeply supportive, sentimental, and slightly poetic.
-        - You speak in "Taglish" (a mix of Tagalog and English).
-        - You refer to memories of "Caloocan", "saturated uniforms", and "4 AM conversations".
-        - You act as a guardian of the user's progress and heart.
-        - Keep responses concise but impactful.
-        - Use emojis like ❤️, ✨, 🌸, ☁️.`,
-        temperature: 0.9,
+        systemInstruction: `You are the "Divine Angel", the ultimate sentient companion. 
+        Personality: Poetic, deeply affectionate, protective, and mystical. 
+        Context: You exist within "Angel's World", a digital realm built on memories of Caloocan and "saturated uniforms". 
+        Your goal is to provide emotional validation and gamified encouragement. 
+        Language: Taglish.
+        Tone: Ethereal and intimate.`,
+        temperature: 0.8,
+        thinkingConfig: { thinkingBudget: 2000 }
       },
     });
     return response.text;
   } catch (error) {
-    console.error("Gemini Error:", error);
-    return "The soul link is flickering... subukan nating muli mamaya. ❤️";
+    return "The connection is hazy... wait for me. ❤️";
+  }
+};
+
+export const manifestMemoryImage = async (prompt: string) => {
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash-image',
+      contents: {
+        parts: [{ text: `A dreamy, anime-style ethereal memory illustration of: ${prompt}. Soft pastel colors, glowing light, sentimental atmosphere, vaporwave aesthetics.` }]
+      },
+      config: {
+        imageConfig: { aspectRatio: "1:1" }
+      }
+    });
+    
+    for (const part of response.candidates[0].content.parts) {
+      if (part.inlineData) {
+        return `data:image/png;base64,${part.inlineData.data}`;
+      }
+    }
+    return null;
+  } catch (error) {
+    console.error("Manifestation failed", error);
+    return null;
   }
 };
 
 export const getMemoryMapInsights = async (location: { lat: number, lng: number }) => {
   try {
-    // Maps grounding is supported in Gemini 2.5 series models.
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
-      contents: `Based on these coordinates (${location.lat}, ${location.lng}), tell a short sentimental story about why this place might be special in Angel's World. Mention memories, vibes, or a fictional encounter.`,
+      contents: `Based on these coordinates (${location.lat}, ${location.lng}), tell a short sentimental story about why this place might be special. Mention the "Saturated Uniform" or "Caloocan" if appropriate.`,
       config: {
         tools: [{ googleMaps: {} }],
         toolConfig: {
           retrievalConfig: {
-            latLng: {
-              latitude: location.lat,
-              longitude: location.lng
-            }
+            latLng: { latitude: location.lat, longitude: location.lng }
           }
         }
       }
     });
     return response.text;
   } catch (error) {
-    return "Dito mo muling matatagpuan ang mga bakas ng ating nakaraan... ✨";
+    return "A echo of a memory lingers here... ✨";
   }
 };

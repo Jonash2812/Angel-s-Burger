@@ -13,7 +13,8 @@ export interface Plushie {
   xpValue: number;
   color: string;
   icon: string;
-  bond?: number;
+  bond: number;
+  level: number;
 }
 
 export interface Move {
@@ -23,6 +24,14 @@ export interface Move {
   price: number;
   desc: string;
   icon: string;
+}
+
+export interface Memory {
+  id: string;
+  title: string;
+  description: string;
+  imageUrl?: string;
+  date: number;
 }
 
 export interface GameState {
@@ -38,7 +47,9 @@ export interface GameState {
   lastSaved: number;
   activePetId?: number;
   dailyStreak: number;
-  mood: string;
+  memories: Memory[];
+  achievements: string[];
+  resonanceScore: number;
 }
 
 export enum AppView {
@@ -53,5 +64,5 @@ export enum AppView {
   MEMORY_MAP = 'MEMORY_MAP',
   PET_ROOM = 'PET_ROOM',
   DREAM_TAP = 'DREAM_TAP',
-  SETTINGS = 'SETTINGS'
+  SHRINE = 'SHRINE'
 }
